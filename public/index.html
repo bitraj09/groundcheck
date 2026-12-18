@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GroundCheck | Claim review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#17283d;font:16px/1.55 system-ui}
+main{max-width:1080px;margin:auto;padding:4vh 5%}header,nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{letter-spacing:-1.6px;margin:0;font-size:36px}h1 span,a{color:#067365}
+p{margin:6px 0 20px;color:#536379}form,article{background:white;border:1px solid #dae2ea;border-radius:16px;padding:22px;margin:16px 0}
+section{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:16px}
+label,select,button,b{font-weight:650;font-size:14px}
+textarea,select,button{border:1px solid #cad5df;border-radius:9px;padding:10px 14px;background:white;color:inherit}
+textarea{font:15px/1.6 system-ui;width:100%;margin-top:8px;resize:vertical;min-height:206px;background:#fafbfd}
+button{background:#07685f;color:white;cursor:pointer;border:0;padding:13px 22px}button:hover{background:#064e47}
+small{color:#526479}article{overflow-wrap:anywhere}article p{margin-bottom:8px}blockquote{margin:12px 0 0;background:#f4f7fa;border-left:3px solid var(--tone);padding:12px;white-space:pre-wrap}
+b{color:var(--tone)}@media(max-width:700px){section{grid-template-columns:1fr}form,article{padding:15px}textarea{min-height:165px}}
+</style>
+<main>
+<header><h1>Ground<span>Check</span></h1><a href="https://github.com/bitraj09/groundcheck">GitHub ↗</a></header>
+<p>Check each claim in an AI answer against a reference document.</p>
+<nav><strong>Evaluation workspace</strong><select aria-label="Example" id="sample"><option>Mixed</option><option>Supported</option><option>Unsupported</option><option>Custom</option></select></nav>
+<form><section><label>Reference document<textarea required id="ref"></textarea></label><label>AI answer<textarea required id="ans"></textarea></label></section>
+<nav><button>Evaluate claims →</button><small>Sent to the server for analysis. Avoid sensitive data.</small></nav></form>
+<div id="report" aria-live="polite"></div>
+</main>
+<script>
+const examples={"policy": "Lumen Parcel customers can return products within 30 days.\nRefunds are processed within 7 business days.\nPremium members receive free shipping.\nThe cancellation fee is 12 dollars.", "Mixed": "Lumen Parcel customers can return products within 30 days.\nThe cancellation fee is 20 dollars.\nReturn shipping is free.\nSaturn has rings.", "Supported": "Lumen Parcel customers can return products within 30 days.\nThe cancellation fee is 12 dollars.", "Unsupported": "Premium members receive overnight shipping.\nReturn shipping is free."};
+const form=document.querySelector('form'), out=document.querySelector('#report');
+const [ref,ans]=form.querySelectorAll('textarea'), sample=document.querySelector('select');
+let revision=0;
+function reset(){revision++;out.replaceChildren()}
+sample.onchange=()=>{reset();ref.value=sample.value==='Custom'?'':examples.policy;ans.value=examples[sample.value]||''};
+sample.onchange();
+form.oninput=()=>{reset();sample.value='Custom'};
+function add(parent,tag,text){
+ const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
+}
+form.onsubmit=async event=>{
+ event.preventDefault();reset();const current=revision;out.textContent='Checking claims…';
+ try{
+ const response=await fetch('/api/evaluate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference:ref.value,answer:ans.value})});
+ const data=await response.json();
+ if(current!==revision)return;
+ if(!response.ok)throw Error(data.error);
+ out.replaceChildren();
+ const row=add(out,'nav','');
+ add(row,'h2',data.overall_verdict.replaceAll('_',' '));
+ const link=add(row,'a','Download JSON');link.download='groundcheck.json';link.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(data,null,2));
+ add(out,'strong',data.total_claims?data.summary.supported+' of '+data.total_claims+' claims supported · '+Number((data.groundedness_score*100).toFixed(2))+'%':'Enter a declarative sentence.');
+ for(const c of data.claims){
+ const card=add(out,'article','');
+ card.style.setProperty('--tone',({SUPPORTED:'#067347',UNSUPPORTED:'#975800',CONTRADICTED:'#bc303f',OFF_TOPIC:'#596573'})[c.verdict]);
+ add(card,'b','Claim '+c.claim_id+' · '+c.verdict.replaceAll('_',' '));
+ add(card,'h3',c.claim);add(card,'p',c.reason);if(c.evidence)add(card,'blockquote',c.evidence)
+ }
+ out.scrollIntoView({block:'start'})
+ }catch(e){if(current===revision)out.textContent=e.message||'Evaluation failed. Please retry.'}
+};
+</script></html>
